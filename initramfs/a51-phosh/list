@@ -1,0 +1,10 @@
+dir /bin 0755 0 0
+dir /dev 0755 0 0
+dir /proc 0755 0 0
+dir /sys 0755 0 0
+dir /tmp 1777 0 0
+nod /dev/console 0600 0 0 c 5 1
+file /bin/busybox a51-phosh/busybox 0755 0 0
+file /init a51-phosh/init 0755 0 0
+dir /data 0755 0 0
+dir /newroot 0755 0 0

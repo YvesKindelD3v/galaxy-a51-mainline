@@ -1,0 +1,62 @@
+#!/bin/busybox sh
+# shellcheck shell=sh
+# sysfs class directories hold plain names; ls is fine here.
+# shellcheck disable=SC2012
+# A51 mainline: boot the system image stored as a file on the data partition.
+# The first 20 s offer a root shell on the USB network (telnet-style, port 23)
+# so a broken system can be inspected; "touch /tmp/stay" keeps the RAM-only
+# shell running. If the system image is missing, the phone stays in RAM and
+# reboots after 10 minutes.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mount -t configfs configfs /sys/kernel/config
+say() { echo "A51BOOT: $*" > /dev/kmsg; }
+
+# USB network as in postmarketOS: phone 172.16.42.1, host 172.16.42.2.
+# Fixed, locally administered MAC addresses keep the host interface name stable.
+PHONE_IP=172.16.42.1
+G=/sys/kernel/config/usb_gadget/g1
+mkdir -p $G/strings/0x409 $G/configs/c.1 $G/functions/ecm.usb0
+echo 0x1d6b > $G/idVendor
+echo 0x0104 > $G/idProduct
+echo a51-mainline > $G/strings/0x409/serialnumber
+echo "A51 mainline" > $G/strings/0x409/product
+echo 02:a5:10:00:00:01 > $G/functions/ecm.usb0/dev_addr
+echo 02:a5:10:00:00:02 > $G/functions/ecm.usb0/host_addr
+ln -s $G/functions/ecm.usb0 $G/configs/c.1/
+n=0; while [ $n -lt 30 ] && [ -z "$(ls /sys/class/udc)" ]; do n=$((n + 1)); sleep 1; done
+ls /sys/class/udc | head -n 1 > $G/UDC || say "usb bind failed"
+sleep 2
+ifconfig usb0 $PHONE_IP netmask 255.255.255.0 up || say "usb0 failed"
+setsid nc -lk -p 23 -s $PHONE_IP -e /bin/sh </dev/null >/dev/null 2>&1 &
+RESCUE=$!
+
+say "waiting 20 s (touch /tmp/stay to stop here)"
+sleep 20
+if [ ! -e /tmp/stay ]; then
+	n=0; while [ $n -lt 30 ] && [ ! -b /dev/sda32 ]; do n=$((n + 1)); sleep 1; done
+	if mount -t f2fs -o noatime /dev/sda32 /data; then
+		if [ -f /data/phosh/rootfs.img ] && mount -t ext4 -o loop,noatime /data/phosh/rootfs.img /newroot && [ -x /newroot/sbin/init ]; then
+			say "switching to the system image"
+			kill $RESCUE
+			mkdir -p /newroot/data
+			mount --move /data /newroot/data
+			mount --move /dev /newroot/dev
+			mount --move /sys /newroot/sys
+			mount --move /proc /newroot/proc
+			exec switch_root /newroot /sbin/init
+		fi
+		say "no usable system image on the data partition"
+		umount /newroot 2>/dev/null
+		umount /data
+	else
+		say "cannot mount the data partition"
+	fi
+fi
+
+t=0
+while [ $t -lt 600 ] || [ -e /tmp/stay ]; do sleep 10; t=$((t + 10)); done
+sync; reboot -f
