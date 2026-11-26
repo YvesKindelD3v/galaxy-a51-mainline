@@ -1,0 +1,8 @@
+__pycache__/
+*.img
+*.dtb
+*.ko
+uniLoader*
+Image
+rescue-*/
+.ruff_cache/
