@@ -1,0 +1,50 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 22:17:33 +0100
+Subject: [PATCH] arm64: setup: request download mode on the next reset (A51
+ bring-up aid)
+
+Write the download-mode request (0x12345671) to the PMU INFORM3 register
+early in setup_arch(). Samsung's boot loader then enters download mode
+on every following reset, so a crashed or hung kernel can be replaced
+over USB with heimdall without the key sequence. Drop this patch for a
+kernel that should reboot normally.
+
+Signed-off-by: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+---
+ arch/arm64/kernel/setup.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
+
+diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
+index 23c05dc..284a1cf 100644
+--- a/arch/arm64/kernel/setup.c
++++ b/arch/arm64/kernel/setup.c
+@@ -278,6 +278,20 @@ u64 cpu_logical_map(unsigned int cpu)
+ 	return __cpu_logical_map[cpu];
+ }
+ 
++/*
++ * A51 bring-up aid: ask Samsung's boot loader for download mode on every
++ * following reset (PMU INFORM3), so a crash can be recovered without keys.
++ */
++static void __init a51_test_next_boot_download(void)
++{
++	void __iomem *reg = early_ioremap(0x1186080c, 4);
++
++	if (reg) {
++		writel_relaxed(0x12345671, reg);
++		early_iounmap(reg, 4);
++	}
++}
++
+ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+ {
+ 	setup_initial_init_mm(_text, _etext, _edata, _end);
+@@ -288,6 +302,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+ 
+ 	early_fixmap_init();
+ 	early_ioremap_init();
++	a51_test_next_boot_download();
+ 
+ 	setup_machine_fdt(__fdt_pointer);
+ 
