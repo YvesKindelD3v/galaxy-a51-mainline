@@ -1,0 +1,42 @@
+#!/bin/busybox sh
+# shellcheck shell=sh
+# sysfs class directories hold plain names; ls is fine here.
+# shellcheck disable=SC2012
+# A51 mainline bring-up system: USB network plus a shell, RAM only. It never
+# mounts a partition. With patch dev/0008 every reboot ends in download mode.
+/bin/busybox --install -s /bin
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mount -t configfs configfs /sys/kernel/config
+say() { echo "A51TEST: $*" > /dev/kmsg; }
+say "init running, $(uname -r)"
+
+# USB network as in postmarketOS: phone 172.16.42.1, host 172.16.42.2.
+PHONE_IP=172.16.42.1
+G=/sys/kernel/config/usb_gadget/g1
+mkdir -p $G/strings/0x409 $G/configs/c.1 $G/functions/ecm.usb0
+echo 0x1d6b > $G/idVendor
+echo 0x0104 > $G/idProduct
+echo a51-mainline-test > $G/strings/0x409/serialnumber
+echo "A51 mainline test" > $G/strings/0x409/product
+echo 02:a5:10:00:00:01 > $G/functions/ecm.usb0/dev_addr
+echo 02:a5:10:00:00:02 > $G/functions/ecm.usb0/host_addr
+ln -s $G/functions/ecm.usb0 $G/configs/c.1/
+n=0; while [ $n -lt 30 ] && [ -z "$(ls /sys/class/udc)" ]; do n=$((n + 1)); sleep 1; done
+if ls /sys/class/udc | head -n 1 > $G/UDC; then say "usb bound"; else say "usb bind failed"; fi
+sleep 2
+ifconfig usb0 $PHONE_IP netmask 255.255.255.0 up && say "usb0 up $PHONE_IP"
+setsid nc -lk -p 23 -s $PHONE_IP -e /bin/sh </dev/null >/dev/null 2>&1 &
+
+# Reboot after 10 minutes, into download mode with patch dev/0008;
+# "touch /tmp/stay" keeps the shell running.
+t=0
+while [ $t -lt 600 ] || [ -e /tmp/stay ]; do
+	b=/sys/class/power_supply/battery
+	say "t=${t}s capacity=$(cat $b/capacity 2>/dev/null)% temp=$(cat $b/temp 2>/dev/null) charger=$(cat /sys/class/power_supply/sm5713-charger/status 2>/dev/null) drm=$(ls /sys/class/drm 2>/dev/null | tr '\n' ' ')"
+	sleep 30; t=$((t + 30))
+done
+say "timeout, rebooting to download mode"
+sync; reboot -f

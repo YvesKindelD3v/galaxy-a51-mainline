@@ -1,0 +1,8 @@
+dir /bin 0755 0 0
+dir /dev 0755 0 0
+dir /proc 0755 0 0
+dir /sys 0755 0 0
+dir /tmp 1777 0 0
+nod /dev/console 0600 0 0 c 5 1
+file /bin/busybox a51-test/busybox 0755 0 0
+file /init a51-test/init 0755 0 0
