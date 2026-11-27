@@ -1,0 +1,49 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  shellcheck:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Shellcheck
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q shellcheck
+          shellcheck -s sh \
+            tools/*.sh \
+            initramfs/*/init \
+            rootfs/etc/local.d/a51-osk.start \
+            rootfs/etc/local.d/a51-power.start \
+            rootfs/etc/local.d/a51-usb.start \
+            rootfs/etc/local.d/a51-wlan.start \
+            rootfs/etc/periodic/daily/a51-upgrade \
+            rootfs/etc/profile.d/10-a51-locale.sh \
+            rootfs/usr/local/bin/a51-chrome \
+            rootfs/usr/local/bin/a51-power-watch
+
+  ruff:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Lint
+        run: |
+          uvx ruff@0.17.6 check tools/*.py rootfs/usr/local/bin/a51-osk-watch rootfs/etc/local.d/a51-touch.start
+          uvx ruff@0.17.6 format --check tools/*.py rootfs/usr/local/bin/a51-osk-watch rootfs/etc/local.d/a51-touch.start
+
+      - name: Syntax check
+        run: python3 -m py_compile tools/*.py
