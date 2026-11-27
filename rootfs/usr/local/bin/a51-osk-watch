@@ -1,0 +1,59 @@
+#!/usr/bin/python3
+"""Start the on-screen keyboard when the Phosh session runs without it.
+
+gnome-session does not bring phosh-osk-stevia up on this device. Runs as the
+session user and stops after 5 starts per boot.
+"""
+
+import os
+import subprocess
+import time
+
+OSK = "/usr/bin/phosh-osk-stevia"
+MAX_STARTS = 5
+
+
+def pids(*args):
+    """Return the PIDs pgrep finds for the given arguments."""
+    return subprocess.run(["pgrep", *args], capture_output=True, text=True).stdout.split()
+
+
+def session_env(pid):
+    """Return the environment of process pid as a dict."""
+    with open(f"/proc/{pid}/environ") as f:
+        return dict(v.split("=", 1) for v in f.read().split("\0") if "=" in v)
+
+
+def main():
+    """Check every 10 s and start the keyboard when phosh runs without it."""
+    starts = missing = 0
+    while starts < MAX_STARTS:
+        time.sleep(10)
+        shell = pids("-u", str(os.getuid()), "-x", "phosh")
+        if not shell or pids("-f", "^" + OSK):
+            missing = 0
+            continue
+        missing += 1
+        if missing < 2:  # Give the session one interval to start it itself
+            continue
+        try:
+            env = session_env(shell[0])
+        except OSError:
+            continue
+        env["XDG_DATA_DIRS"] = "/usr/local/share:/usr/share"  # Lets glycin find its loaders
+        with open("/tmp/a51-osk.log", "a") as log:
+            subprocess.Popen(
+                [OSK, "--allow-replacement"],
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=log,
+                stderr=log,
+                start_new_session=True,
+            )
+        starts += 1
+        missing = 0
+        print(f"started on-screen keyboard ({starts}/{MAX_STARTS})", flush=True)
+
+
+if __name__ == "__main__":
+    main()

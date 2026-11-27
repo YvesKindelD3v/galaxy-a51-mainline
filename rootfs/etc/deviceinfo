@@ -1,0 +1,4 @@
+# Minimal device description; the zram swap service needs it to start.
+deviceinfo_arch="aarch64"
+# The only compression algorithm built into this kernel.
+deviceinfo_zram_swap_algo="lzo-rle"

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Start the on-screen keyboard watcher for the Phosh session user.
+# Set A51_USER to the account that runs Phosh (postmarketOS default: user).
+A51_USER=${A51_USER:-user}
+rm -f /tmp/a51-osk.log /tmp/a51-osk-watch.log
+su -s /bin/sh "$A51_USER" -c 'setsid /usr/local/bin/a51-osk-watch >/tmp/a51-osk-watch.log 2>&1 </dev/null &'
