@@ -1,0 +1,24 @@
+#!/bin/sh
+# Make the power modes of power-profiles-daemon effective on the A51 (it has no
+# platform driver here, so its modes change nothing by themselves).
+# power-saver: cap each CPU cluster at the middle step of its frequency table.
+# balanced:    full frequency range, schedutil scales with load.
+# Runs as root, started by /etc/local.d/a51-power.start.
+P=org.freedesktop.UPower.PowerProfiles
+O=/org/freedesktop/UPower/PowerProfiles
+apply() {
+	mode=$(gdbus call --system --dest $P --object-path $O --method org.freedesktop.DBus.Properties.Get $P ActiveProfile | cut -d"'" -f2)
+	for p in /sys/devices/system/cpu/cpufreq/policy*; do
+		if [ "$mode" = power-saver ]; then
+			f=$(awk '{print $(int((NF + 1) / 2))}' "$p/scaling_available_frequencies")
+		else
+			f=$(cat "$p/cpuinfo_max_freq")
+		fi
+		echo "$f" > "$p/scaling_max_freq"
+	done
+	echo "$mode: $(cat /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq | tr '\n' ' ')"
+}
+apply
+gdbus monitor --system --dest $P --object-path $O | while read -r line; do
+	case $line in *ActiveProfile*) apply ;; esac
+done

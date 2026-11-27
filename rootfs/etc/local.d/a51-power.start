@@ -1,0 +1,3 @@
+#!/bin/sh
+# Map the power-profiles-daemon modes to CPU frequency caps (see a51-power-watch).
+setsid /usr/local/bin/a51-power-watch >/tmp/a51-power-watch.log 2>&1 </dev/null &
