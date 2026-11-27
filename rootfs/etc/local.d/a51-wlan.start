@@ -1,0 +1,5 @@
+#!/bin/sh
+# Load the SCSC WLBT Wi-Fi module built from the patched tree (patch 0007).
+# It is kept outside the module tree; rx_chain=1 delivers chained frames from the AP.
+WLBT_KO=${WLBT_KO:-/root/wlbt/exynos9610-wlbt.ko}
+insmod "$WLBT_KO" load_firmware=1 rx_chain=1
