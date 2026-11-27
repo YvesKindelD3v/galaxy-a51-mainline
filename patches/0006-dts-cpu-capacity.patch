@@ -1,0 +1,87 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 13:28:30 +0100
+Subject: [PATCH 6/7] arm64: dts: exynos9611: add CPU capacity-dmips-mhz
+
+Without capacity-dmips-mhz the scheduler gives all eight cores
+cpu_capacity 1024, although cpu@0-3 are Cortex-A53 and cpu@100-103 are
+Cortex-A73. Use the values mainline uses for the same core pair in
+hi3660.dtsi (A53 = 592, A73 = 1024). With cpufreq the kernel scales
+them by each cluster's maximum frequency (1.742 GHz and 2.314 GHz),
+which gives 445 for the A53 cores and 1024 for the A73 cores.
+
+Signed-off-by: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+---
+ arch/arm64/boot/dts/exynos/exynos9611.dtsi | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/exynos/exynos9611.dtsi b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
+index b8cbd8c..fbe2de1 100644
+--- a/arch/arm64/boot/dts/exynos/exynos9611.dtsi
++++ b/arch/arm64/boot/dts/exynos/exynos9611.dtsi
+@@ -603,6 +603,8 @@
+ 			compatible = "arm,cortex-a53", "arm,armv8";
+ 			reg = <0x0 0x0>;
+ 			enable-method = "psci";
++			/* Same core pair as hi3660.dtsi (DMIPS/MHz, scaled to the A73 = 1024) */
++			capacity-dmips-mhz = <592>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -615,6 +617,7 @@
+ 			compatible = "arm,cortex-a53", "arm,armv8";
+ 			reg = <0x0 0x1>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <592>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -627,6 +630,7 @@
+ 			compatible = "arm,cortex-a53", "arm,armv8";
+ 			reg = <0x0 0x2>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <592>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -639,6 +643,7 @@
+ 			compatible = "arm,cortex-a53", "arm,armv8";
+ 			reg = <0x0 0x3>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <592>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -651,6 +656,8 @@
+ 			compatible = "arm,cortex-a73", "arm,armv8";
+ 			reg = <0x0 0x100>;
+ 			enable-method = "psci";
++			/* Same core pair as hi3660.dtsi (DMIPS/MHz, scaled to the A73 = 1024) */
++			capacity-dmips-mhz = <1024>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -663,6 +670,7 @@
+ 			compatible = "arm,cortex-a73", "arm,armv8";
+ 			reg = <0x0 0x101>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <1024>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -675,6 +683,7 @@
+ 			compatible = "arm,cortex-a73", "arm,armv8";
+ 			reg = <0x0 0x102>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <1024>;
+ 			#cooling-cells = <2>;
+ 		};
+ 
+@@ -687,6 +696,7 @@
+ 			compatible = "arm,cortex-a73", "arm,armv8";
+ 			reg = <0x0 0x103>;
+ 			enable-method = "psci";
++			capacity-dmips-mhz = <1024>;
+ 			#cooling-cells = <2>;
+ 		};
+ 	};

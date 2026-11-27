@@ -1,0 +1,29 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 22:09:00 +0100
+Subject: [PATCH 3/7] arm64: dts: exynos9611-a51: describe the 4 GB memory
+ layout
+
+The SM-A515F used for this port has 4 GB of RAM (sec_debug.dram_info
+4G). The boot loader's memory map ends at 0x8ffffffff, so drop the bank
+at 0x900000000 that only the 6 GB variant has.
+
+Signed-off-by: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+---
+ arch/arm64/boot/dts/exynos/exynos9611-a51.dts | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
+index 9b3e3d4..fc14955 100644
+--- a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
++++ b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
+@@ -191,8 +191,7 @@
+ 		reg = <0x0 0x80000000 0x3ab00000>,
+ 		      <0x0 0xc0000000 0x20000000>,
+ 		      <0x0 0xe1900000 0x1e700000>,
+-		      <0x8 0x80000000 0x80000000>,
+-		      <0x9 0x00000000 0x80000000>;
++		      <0x8 0x80000000 0x80000000>;
+ 	};
+ 
+ 	gpio-keys {

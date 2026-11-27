@@ -1,0 +1,194 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 22:09:00 +0100
+Subject: [PATCH 4/7] power: supply: sm5713: stop charging outside the battery
+ temperature window
+
+Read the battery temperature on every cable and limit update and clear
+ENQ4FET outside 0..50 degC, with the resume thresholds 2 and 48 degC
+from Samsung's A51 tree. An unreadable temperature counts as unsafe.
+
+Keep the charger watchdog armed across system sleep instead of switching
+it off: nothing checks the battery while suspended, so charging lapses
+and resumes with the first watchdog kick, which now runs right after
+resume.
+
+Signed-off-by: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+---
+ drivers/power/supply/sm5713_charger.c | 88 +++++++++++++++------------
+ 1 file changed, 48 insertions(+), 40 deletions(-)
+
+diff --git a/drivers/power/supply/sm5713_charger.c b/drivers/power/supply/sm5713_charger.c
+index 59c4fb6..7631757 100644
+--- a/drivers/power/supply/sm5713_charger.c
++++ b/drivers/power/supply/sm5713_charger.c
+@@ -61,8 +61,6 @@
+ 
+ /* WDTCNTL: writing the reset bit re-arms the charger watchdog; self-clearing */
+ #define SM5713_CHG_WDTCNTL_RESET	BIT(6)
+-/* WDTCNTL[0] enables the watchdog; bits [2:1] select its timeout */
+-#define SM5713_CHG_WDTCNTL_EN		BIT(0)
+ 
+ /*
+  * VBUSCNTL[6:0] sets the input current limit in 25 mA steps above 100 mA;
+@@ -128,6 +126,7 @@
+  *		not overwrite it from the MUIC cable type
+  * @end_threshold: battery level (percent) at which charging must stop, 0 = off
+  * @limit_active: charging is currently inhibited by @end_threshold
++ * @temp_blocked: charging is inhibited because of the battery temperature
+  * @vbus:	cached VBUS presence
+  * @charging:	cached charging state
+  * @health:	cached health
+@@ -146,13 +145,12 @@ struct sm5713_charger {
+ 	bool input_limit_user;
+ 	unsigned int end_threshold;
+ 	bool limit_active;
++	bool temp_blocked;
+ 	bool vbus;
+ 	bool charging;
+ 	int health;
+ 	bool wdt_expired;
+ 	bool suspended;
+-	bool wdtcntl_saved_valid;
+-	u32 wdtcntl_saved;
+ };
+ 
+ static int sm5713_chg_read(struct sm5713_charger *chg, u8 reg, u32 *val)
+@@ -201,6 +199,40 @@ static int sm5713_chg_refresh(struct sm5713_charger *chg)
+ /* Re-enable charging a few percent below the configured threshold. */
+ #define SM5713_CHG_LIMIT_HYSTERESIS	3
+ 
++/* Battery temperature window in 0.1 degC, same values as Samsung's A51 tree */
++#define SM5713_CHG_TEMP_MAX		500
++#define SM5713_CHG_TEMP_MAX_RESUME	480
++#define SM5713_CHG_TEMP_MIN		0
++#define SM5713_CHG_TEMP_MIN_RESUME	20
++
++/* An unreadable battery temperature counts as unsafe. */
++static void __sm5713_chg_update_temp(struct sm5713_charger *chg)
++{
++	union power_supply_propval val;
++	struct power_supply *bat;
++	int ret = -ENODEV;
++
++	bat = power_supply_get_by_name("battery");
++	if (bat) {
++		ret = power_supply_get_property(bat, POWER_SUPPLY_PROP_TEMP,
++						&val);
++		power_supply_put(bat);
++	}
++
++	if (ret)
++		chg->temp_blocked = true;
++	else if (val.intval >= SM5713_CHG_TEMP_MAX ||
++		 val.intval <= SM5713_CHG_TEMP_MIN)
++		chg->temp_blocked = true;
++	else if (val.intval <= SM5713_CHG_TEMP_MAX_RESUME &&
++		 val.intval >= SM5713_CHG_TEMP_MIN_RESUME)
++		chg->temp_blocked = false;
++
++	if (chg->temp_blocked)
++		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
++				       SM5713_CHG_CNTL1_ENQ4FET, 0);
++}
++
+ /**
+  * __sm5713_chg_update_limit() - decide whether the charge limit inhibits charging
+  * @chg:	charger state, @chg->lock held
+@@ -248,6 +280,7 @@ static void sm5713_chg_limit_work(struct work_struct *work)
+ 
+ 	mutex_lock(&chg->lock);
+ 	__sm5713_chg_update_limit(chg);
++	__sm5713_chg_update_temp(chg);
+ 	mutex_unlock(&chg->lock);
+ 
+ 	if (!chg->suspended)
+@@ -271,8 +304,9 @@ static void sm5713_chg_kick_watchdog(struct sm5713_charger *chg)
+ 		goto out;
+ 
+ 	__sm5713_chg_update_limit(chg);
++	__sm5713_chg_update_temp(chg);
+ 
+-	if (chg->vbus && !chg->limit_active) {
++	if (chg->vbus && !chg->limit_active && !chg->temp_blocked) {
+ 		sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
+ 				       SM5713_CHG_CNTL1_ENQ4FET,
+ 				       SM5713_CHG_CNTL1_ENQ4FET);
+@@ -652,12 +686,14 @@ static int sm5713_chg_set_property(struct power_supply *psy,
+ 		if (chg->vbus) {
+ 			sm5713_chg_update_bits(chg, SM5713_CHG_CNTL1,
+ 					       SM5713_CHG_CNTL1_ENQ4FET,
+-					       chg->limit_active ? 0 :
++					       chg->limit_active ||
++					       chg->temp_blocked ? 0 :
+ 					       SM5713_CHG_CNTL1_ENQ4FET);
+ 		}
+-		dev_info(chg->dev, "charge limit %u%% (%s)\n",
++		dev_info(chg->dev, "charge limit %u%% (limit: %s, temperature: %s)\n",
+ 			 chg->end_threshold,
+-			 chg->limit_active ? "inhibit" : "allow");
++			 chg->limit_active ? "inhibit" : "allow",
++			 chg->temp_blocked ? "inhibit" : "allow");
+ 		break;
+ 	default:
+ 		ret = -EINVAL;
+@@ -763,37 +799,19 @@ static int sm5713_chg_probe(struct i2c_client *client)
+ }
+ 
+ /*
+- * System sleep.  In s2idle the kernel keeps running, so these delayed works keep
+- * firing - but the I2C adapter has been suspended and every transfer warns and
+- * fails.  Worse for charging than for the log: the charger's own watchdog stops
+- * charging if it is not re-armed (WDTCNTL[6]) and the vendor programs it for
+- * 90 s, so a suspend longer than that would silently end charging.
+- *
+- * The bus cannot be used, so the watchdog is switched off for the duration
+- * instead (WDTCNTL[0]; the vendor's WDTCNTL layout is timer index in [2:1],
+- * enable in bit 0, kick in bit 6).  The value found at suspend is put back on
+- * resume, so whatever the boot chain or another agent programmed survives, and
+- * the first kick after resume re-arms the timer anyway.
++ * System sleep.  The charger watchdog stays armed on purpose: nothing checks
++ * the battery while suspended, so charging may lapse and resumes with the
++ * first kick afterwards.
+  */
+ static int sm5713_chg_suspend(struct device *dev)
+ {
+ 	struct sm5713_charger *chg = dev_get_drvdata(dev);
+-	u32 val;
+ 
+ 	chg->suspended = true;
+ 	cancel_delayed_work_sync(&chg->wdt_work);
+ 	cancel_delayed_work_sync(&chg->cable_work);
+ 	cancel_delayed_work_sync(&chg->limit_work);
+ 
+-	mutex_lock(&chg->lock);
+-	if (!sm5713_chg_read(chg, SM5713_CHG_WDTCNTL, &val)) {
+-		chg->wdtcntl_saved = val;
+-		chg->wdtcntl_saved_valid = true;
+-		sm5713_chg_update_bits(chg, SM5713_CHG_WDTCNTL,
+-				       SM5713_CHG_WDTCNTL_EN, 0);
+-	}
+-	mutex_unlock(&chg->lock);
+-
+ 	return 0;
+ }
+ 
+@@ -803,17 +821,7 @@ static int sm5713_chg_resume(struct device *dev)
+ 
+ 	chg->suspended = false;
+ 
+-	mutex_lock(&chg->lock);
+-	if (chg->wdtcntl_saved_valid) {
+-		sm5713_chg_update_bits(chg, SM5713_CHG_WDTCNTL,
+-				       SM5713_CHG_WDTCNTL_EN,
+-				       chg->wdtcntl_saved &
+-				       SM5713_CHG_WDTCNTL_EN);
+-		chg->wdtcntl_saved_valid = false;
+-	}
+-	mutex_unlock(&chg->lock);
+-
+-	schedule_delayed_work(&chg->wdt_work, SM5713_CHG_WDT_PERIOD);
++	schedule_delayed_work(&chg->wdt_work, 0);
+ 	schedule_delayed_work(&chg->limit_work, SM5713_CHG_CABLE_PERIOD);
+ 
+ 	return 0;

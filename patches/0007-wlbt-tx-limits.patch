@@ -1,0 +1,46 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 13:56:12 +0100
+Subject: [PATCH 7/7] soc: samsung: exynos9610-wlbt: read TX headroom after the
+ start confirmation
+
+The firmware writes unidat_req_headroom/tailroom into the HIP4 config while it
+handles START_REQ. They were read right after writing the request and were
+always 0/0; the firmware reports 248/26 (limits at MIF+0x35f0bc in the
+control block at MIF+0x35f000, measured 2026-11-27). Samsung reads them
+after START_CFM (hip4_setup).
+
+Signed-off-by: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+---
+ drivers/soc/samsung/wlbt-debug.c | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/soc/samsung/wlbt-debug.c b/drivers/soc/samsung/wlbt-debug.c
+index e50b077..b330e2c 100644
+--- a/drivers/soc/samsung/wlbt-debug.c
++++ b/drivers/soc/samsung/wlbt-debug.c
+@@ -149,10 +149,8 @@ int wlbt_wlan_start(struct exynos_wlbt *w)
+ 	ret = wlbt_stream_write(w, &w->mgmt_out, frame, sizeof(frame));
+ 	dev_info(w->dev, "WLAN start request (%s), control block 0x%x\n",
+ 		 ret ? "written" : "failed", w->hip4_control);
+-	if (ret) {
++	if (ret)
+ 		w->hip4_started = true;
+-		wlbt_hip4_read_limits(w);
+-	}
+ 
+ 	/* A start confirmation comes back on the same channel; give the peer a
+ 	 * moment and show whatever arrives.
+@@ -166,6 +164,12 @@ int wlbt_wlan_start(struct exynos_wlbt *w)
+ 	dev_info(w->dev, "%u management message(s) after WLAN start\n",
+ 		 w->n_mgmt - before);
+ 
++	/* The peer fills in its headroom and tailroom while it handles the start
++	 * request, so they are only valid once its confirmation has arrived.
++	 */
++	if (ret)
++		wlbt_hip4_read_limits(w);
++
+ 	return ret;
+ }
+ 

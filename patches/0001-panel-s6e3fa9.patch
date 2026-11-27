@@ -1,0 +1,132 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 23:45:25 +0100
+Subject: [PATCH 1/7] drm/panel: samsung-ea8076: drive the S6E3FA9 panel of the
+ A51
+
+This A51 (lcdtype 0x800042) carries Samsung's S6E3FA9 panel: the vendor
+kernel selects EA8076 only if (lcdtype & 0xc0) == 0x80. Replace the
+EA8076 init sequence with the common settings from s6e3fa9_init() in the
+vendor's s6e3fa9_a51_lcd_ctrl.c.
+
+Add the module parameter inherit (default on): the driver takes the
+panel over as the boot loader left it, without reset, rails or init
+sequence, and requests its GPIOs as-is. ea8076.inherit=0 restores the
+driver's own bring-up. The panel ID registers are logged before
+bring-up to identify the panel variant.
+
+Signed-off-by: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+---
+ drivers/gpu/drm/panel/panel-samsung-ea8076.c | 58 ++++++++++++++------
+ 1 file changed, 42 insertions(+), 16 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-samsung-ea8076.c b/drivers/gpu/drm/panel/panel-samsung-ea8076.c
+index 9ac1a96..80c3f05 100644
+--- a/drivers/gpu/drm/panel/panel-samsung-ea8076.c
++++ b/drivers/gpu/drm/panel/panel-samsung-ea8076.c
+@@ -80,6 +80,13 @@ static const u16 ea8076_brightness_table[EA8076_BRIGHTNESS_MAX + 1] = {
+ 	386, 389, 393, 397, 400, 404,
+ };
+ 
++/*
++ * Take the panel over as the boot loader left it, without reset,
++ * rails or init sequence.  ea8076.inherit=0 restores the driver's own bring-up.
++ */
++static bool inherit = true;
++module_param(inherit, bool, 0444);
++
+ /**
+  * struct ea8076 - panel instance
+  * @panel: DRM panel
+@@ -107,23 +114,21 @@ static const struct {
+ 	u8 len;
+ 	u8 data[16];
+ } ea8076_init_sequence[] = {
++	/*
++	 * This A51 (lcdtype 0x800042) carries Samsung's S6E3FA9 panel, not the
++	 * EA8076: the vendor selects EA8076 only if (lcdtype & 0xc0) == 0x80.
++	 * Common settings from s6e3fa9_init() in s6e3fa9_a51_lcd_ctrl.c.
++	 */
+ 	{ 3, { 0xf0, 0x5a, 0x5a } },		/* unlock level 2 */
+-	{ 3, { 0xfc, 0x5a, 0x5a } },		/* unlock level 3 */
+ 	{ 5, { 0x2a, 0x00, 0x00, 0x04, 0x37 } },	/* column 0..1079 */
+ 	{ 5, { 0x2b, 0x00, 0x00, 0x09, 0x5f } },	/* row 0..2399 */
+-	{ 12, { 0xe9, 0x11, 0x65, 0x98, 0x96, 0x80, 0xa9, 0x12, 0x8c, 0x00, 0x1a, 0xb8 } },
+-	{ 14, { 0xe1, 0x00, 0x00, 0x02, 0x10, 0x10, 0x10, 0x00,
+-		0x00, 0x20, 0x00, 0x00, 0x01, 0x19 } },
+-	{ 2, { 0xe0, 0x01 } },			/* vsync */
+-	{ 3, { 0xe3, 0x57, 0x12 } },		/* power control */
+-	{ 2, { 0xb0, 0x03 } },
+-	{ 2, { 0xd4, 0x40 } },
+-	{ 2, { 0xb0, 0xcc } },
+-	{ 4, { 0xb9, 0x55, 0x27, 0x65 } },	/* ACL setting */
+-	{ 2, { 0xb0, 0xd7 } },
+-	{ 8, { 0xb9, 0x02, 0x61, 0x24, 0x49, 0x41, 0xff, 0x00 } },
++	{ 9, { 0xb9, 0x00, 0x00, 0x14, 0x18, 0x00, 0x00, 0x00, 0x10 } }, /* touch vsync */
++	{ 2, { 0xe5, 0x13 } },			/* error flag enable */
++	{ 4, { 0xed, 0x00, 0x4c, 0x40 } },	/* error flag setting */
++	{ 3, { 0xcc, 0x5c, 0x50 } },		/* panel crack detect */
++	{ 10, { 0xc2, 0x1b, 0x41, 0xb0, 0x0e, 0x00, 0x1e, 0x5a, 0x1e, 0x1e } }, /* partial update */
++	{ 10, { 0xc5, 0x0d, 0x10, 0x64, 0x1e, 0x15, 0x05, 0x00, 0x23, 0x50 } }, /* FFC */
+ 	{ 3, { 0xf0, 0xa5, 0xa5 } },		/* lock level 2 */
+-	{ 3, { 0xfc, 0xa5, 0xa5 } },		/* lock level 3 */
+ };
+ 
+ static int ea8076_dcs_write(struct ea8076 *ctx, const u8 *data, size_t len)
+@@ -225,6 +230,20 @@ static void ea8076_power_off(struct ea8076 *ctx)
+ 	}
+ }
+ 
++static void ea8076_log_id(struct ea8076 *ctx, const char *when)
++{
++	static const u8 reg[] = { 0xda, 0xdb, 0xdc, 0x0a };
++	unsigned int i;
++
++	for (i = 0; i < ARRAY_SIZE(reg); i++) {
++		u8 val = 0;
++		ssize_t ret = mipi_dsi_dcs_read(ctx->dsi, reg[i], &val, 1);
++
++		dev_info(&ctx->dsi->dev, "%s: read 0x%02x = 0x%02x (%zd)\n",
++			 when, reg[i], val, ret);
++	}
++}
++
+ static int ea8076_prepare(struct drm_panel *panel)
+ {
+ 	struct ea8076 *ctx = panel_to_ea8076(panel);
+@@ -238,6 +257,13 @@ static int ea8076_prepare(struct drm_panel *panel)
+ 	if (ctx->prepared)
+ 		return 0;
+ 
++	ea8076_log_id(ctx, "before bring-up");
++
++	if (inherit) {
++		dev_info(&ctx->dsi->dev, "keeping the boot loader's panel state\n");
++		return 0;
++	}
++
+ 	ea8076_power_on(ctx);
+ 
+ 	ret = ea8076_dcs_write(ctx, &sleep_out, 1);
+@@ -404,18 +430,18 @@ static int ea8076_probe(struct mipi_dsi_device *dsi)
+ 	ctx->brightness = EA8076_BRIGHTNESS_DEFAULT;
+ 
+ 	ctx->enable_gpio[0] = devm_gpiod_get_index_optional(dev, "enable", 0,
+-							    GPIOD_OUT_HIGH);
++							    inherit ? GPIOD_ASIS : GPIOD_OUT_HIGH);
+ 	if (IS_ERR(ctx->enable_gpio[0]))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->enable_gpio[0]),
+ 				     "failed to get the 1.8 V enable GPIO\n");
+ 
+ 	ctx->enable_gpio[1] = devm_gpiod_get_index_optional(dev, "enable", 1,
+-							    GPIOD_OUT_HIGH);
++							    inherit ? GPIOD_ASIS : GPIOD_OUT_HIGH);
+ 	if (IS_ERR(ctx->enable_gpio[1]))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->enable_gpio[1]),
+ 				     "failed to get the 3.0 V enable GPIO\n");
+ 
+-	ctx->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
++	ctx->reset_gpio = devm_gpiod_get_optional(dev, "reset", inherit ? GPIOD_ASIS : GPIOD_OUT_HIGH);
+ 	if (IS_ERR(ctx->reset_gpio))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
+ 				     "failed to get the reset GPIO\n");

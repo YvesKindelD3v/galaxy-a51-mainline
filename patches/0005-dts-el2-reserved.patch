@@ -1,0 +1,53 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 13:28:00 +0100
+Subject: [PATCH 5/7] arm64: dts: exynos9611-a51: reserve Samsung uH hypervisor
+ memory
+
+The Samsung uH hypervisor runs at EL2 below the kernel. S-Boot adds its
+two memory regions (el2_code 0x87000000 + 2 MiB and el2_earlymem
+0x8fe600000 + 26 MiB) as reserved-memory nodes to the DT it hands to a
+stock kernel. uniLoader boots our static DT instead, so Linux treated
+the regions as free RAM. Once the low DRAM bank was in use (about 2 GB
+of allocations) it wrote into the hypervisor image, and the phone reset
+silently under memory load (Chrome, apk, dd, a tmpfs fill test).
+
+Reserve both regions with no-map. With el2-code reserved the tmpfs fill
+test runs to 3.46 GB with intact checksums.
+
+Signed-off-by: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+---
+ arch/arm64/boot/dts/exynos/exynos9611-a51.dts | 20 +++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
+index fc14955..7c3b307 100644
+--- a/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
++++ b/arch/arm64/boot/dts/exynos/exynos9611-a51.dts
+@@ -233,6 +233,26 @@
+ 		#size-cells = <1>;
+ 		ranges;
+ 
++		/*
++		 * Samsung uH hypervisor (runs at EL2 below this kernel): its
++		 * code image and its early heap.  S-Boot adds both to the DT it
++		 * hands to a stock kernel, but uniLoader boots this static DT,
++		 * so they have to be listed here.  Without el2-code Linux
++		 * allocates RAM inside the hypervisor and the phone resets
++		 * silently under memory load (first hit when the low bank is
++		 * used, at about 0x86e00000).  el2-earlymem is reserved by
++		 * S-Boot as well; the kernel's own memblock data landed there.
++		 */
++		el2-earlymem@8fe600000 {
++			reg = <0x8 0xfe600000 0x1a00000>;
++			no-map;
++		};
++
++		el2-code@87000000 {
++			reg = <0x0 0x87000000 0x200000>;
++			no-map;
++		};
++
+ 		/*
+ 		 * Framebuffer reservation from uniloader-bootloader/board/samsung/
+ 		 * board-a51.c:10-24; size is derived from 1080 * 2400 * 4.

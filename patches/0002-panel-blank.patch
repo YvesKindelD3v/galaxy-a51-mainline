@@ -1,0 +1,45 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 14:35:00 +0100
+Subject: [PATCH 2/7] drm/panel: samsung-ea8076: send display off/on on the
+ inherited link
+
+With inherit=1 the panel kept showing its last frame when the screen was
+blanked (command mode, DECON stopped), so the power button did nothing
+visible. Send only DCS display off/on; rails and init sequence stay as the
+boot loader left them.
+
+Signed-off-by: Yves Kindel <256849474+YvesKindelD3v@users.noreply.github.com>
+---
+ drivers/gpu/drm/panel/panel-samsung-ea8076.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-samsung-ea8076.c b/drivers/gpu/drm/panel/panel-samsung-ea8076.c
+index 80c3f05..855e4ff 100644
+--- a/drivers/gpu/drm/panel/panel-samsung-ea8076.c
++++ b/drivers/gpu/drm/panel/panel-samsung-ea8076.c
+@@ -313,7 +313,14 @@ static int ea8076_enable(struct drm_panel *panel)
+ 	struct ea8076 *ctx = panel_to_ea8076(panel);
+ 	static const u8 display_on = MIPI_DCS_SET_DISPLAY_ON;
+ 
+-	if (!ctx->prepared)
++	/*
++	 * On the inherited link the panel keeps the boot loader's rails and
++	 * init sequence, but it still has to go dark when the screen is blanked:
++	 * in command mode it shows its last frame from its own memory once the
++	 * display controller stops.  DCS display on/off leaves the rails and the
++	 * init state untouched.
++	 */
++	if (!ctx->prepared && !inherit)
+ 		return 0;
+ 
+ 	return ea8076_dcs_write(ctx, &display_on, 1);
+@@ -324,7 +331,7 @@ static int ea8076_disable(struct drm_panel *panel)
+ 	struct ea8076 *ctx = panel_to_ea8076(panel);
+ 	static const u8 display_off = MIPI_DCS_SET_DISPLAY_OFF;
+ 
+-	if (!ctx->prepared)
++	if (!ctx->prepared && !inherit)
+ 		return 0;
+ 
+ 	return ea8076_dcs_write(ctx, &display_off, 1);
