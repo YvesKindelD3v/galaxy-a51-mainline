@@ -1,0 +1,15 @@
+#!/bin/sh
+# Unattended daily upgrade: Alpine/postmarketOS packages and the Debian root that holds
+# Google Chrome. The kernel is not a package on this phone (custom boot image), so the
+# upgrade leaves BOOT untouched. Output goes to /var/log/a51-upgrade.log.
+R=${A51_CHROME_ROOT:-/data/chrome-root}
+{
+	echo "=== $(date)"
+	apk_rc=0
+	apk update && apk upgrade --no-interactive || apk_rc=$?
+	deb_rc=0
+	# shellcheck disable=SC2016  # $1 expands in the inner shell
+	unshare -m sh -c 'mount -t proc proc "$1/proc" && mount --bind /dev "$1/dev" && cp /etc/resolv.conf "$1/etc/resolv.conf" && chroot "$1" /bin/sh -c "export DEBIAN_FRONTEND=noninteractive PATH=/usr/sbin:/usr/bin:/sbin:/bin; apt-get -q update && apt-get -q -y -o Dpkg::Options::=--force-confold upgrade"' sh "$R" || deb_rc=$?
+	echo "=== done apk rc=$apk_rc debian rc=$deb_rc"
+} >> /var/log/a51-upgrade.log 2>&1
+[ "$apk_rc" -eq 0 ] && [ "$deb_rc" -eq 0 ]
