@@ -1,0 +1,31 @@
+#!/bin/sh
+# Start Google Chrome from a Debian root on /data (Phosh/Wayland). Runs entirely unprivileged:
+# a user namespace plus pivot_root (not chroot) keeps Chrome's own sandbox working.
+# The Debian root needs a user with the same uid/gid as the calling user.
+R=${A51_CHROME_ROOT:-/data/chrome-root}
+if [ "$1" != --inside ]; then
+	A51_UID=$(id -u) A51_GID=$(id -g) A51_USER=$(id -un) A51_HOME=$HOME
+	export A51_UID A51_GID A51_USER A51_HOME
+	exec unshare -Urm "$0" --inside "$@"
+fi
+shift
+set -e
+m=/bin/mount
+$m --rbind "$R" "$R"
+for d in proc sys dev tmp "${A51_HOME#/}" "run/user/$A51_UID" run/dbus; do
+	$m --rbind "/$d" "$R/$d"
+done
+if [ -d /usr/share/fonts/inter ]; then $m --rbind /usr/share/fonts/inter "$R/usr/share/fonts/inter"; fi
+for f in etc/resolv.conf etc/machine-id etc/localtime; do
+	if [ -e "/$f" ]; then $m --rbind "$(readlink -f "/$f")" "$R/$f"; fi
+done
+cd "$R"
+pivot_root . mnt
+cd /
+umount -l /mnt
+exec unshare -U --map-user="$A51_UID" --map-group="$A51_GID" env -i \
+	HOME="$A51_HOME" USER="$A51_USER" PATH=/usr/bin:/bin LANG=C.UTF-8 LANGUAGE=de \
+	WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-wayland-0}" XDG_RUNTIME_DIR="/run/user/$A51_UID" \
+	DBUS_SESSION_BUS_ADDRESS="$DBUS_SESSION_BUS_ADDRESS" \
+	/usr/bin/google-chrome-stable --ozone-platform=wayland --enable-wayland-ime \
+	--wayland-text-input-version=3 --touch-events=enabled --start-maximized --password-store=basic "$@"
