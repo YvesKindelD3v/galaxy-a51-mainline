@@ -1,0 +1,10 @@
+# Storage soak test on the phone, 2026-11-27, kernel 6.18.58 + base tree + patches 0001, 0003-0006, 0008.
+# 20 files of 1 GiB written to /data (F2FS on UFS), then every file verified by sha256;
+# uptime, the test, df with the files present, df after removing them, uptime.
+ 14:43:19 up 19 min,  0 users,  load average: 3.01, 2.49, 1.50
+ref 9fadb25d84cbbea7301dbedc5ee8638199f48a5052687f883df448be9891a5b8 1073741824 bytes
+written 20 GB in 111 s
+verify bad=0 of 20, total 368 s
+/dev/sda32              111.3G     31.2G     80.0G  28% /data
+/dev/sda32              111.3G     10.2G    101.1G   9% /data
+ 14:49:47 up 26 min,  0 users,  load average: 2.88, 3.67, 2.53

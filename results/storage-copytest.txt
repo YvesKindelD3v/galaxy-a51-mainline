@@ -1,0 +1,11 @@
+# USB copy endurance test, 2026-11-27, kernel 6.18.58 + base tree + patches 0001, 0003-0005, 0008.
+# One 2 GB random file, sent to the phone and back over the USB network (scp) six times;
+# each round compares the sha256 of the returned file with the reference. Times in seconds.
+ref 791b9351566d7801275b0228f30fd5a13cfe8df069e72ea043f843d127e3bc4e
+round 1 up=125s down=55s IDENTICAL
+round 2 up=123s down=53s IDENTICAL
+round 3 up=125s down=52s IDENTICAL
+round 4 up=125s down=53s IDENTICAL
+round 5 up=124s down=55s IDENTICAL
+round 6 up=124s down=52s IDENTICAL
+/dev/sda32              111.3G     10.0G    101.3G   9% /data
